@@ -23,7 +23,7 @@ classifiers = [
 
 [project.optional-dependencies]
 redis = ["redis>=5.0"]
-sqlalchemy = ["sqlalchemy[asyncio]>=2.0"]
+sqlalchemy = ["sqlalchemy[asyncio]>=2.1.10"]
 openai = ["openai>=1.0"]
 langchain = ["langchain-core>=1.0"]
 all = ["context-pipe[redis,sqlalchemy,openai,langchain]"]
@@ -35,19 +35,19 @@ Changelog = "https://github.com/sarvesh4396/context-pipe/blob/main/CHANGELOG.md"
 Issues = "https://github.com/sarvesh4396/context-pipe/issues"
 
 [build-system]
-requires = ["uv_build>=0.11.3,<0.15"]
+requires = ["uv_build>=0.14.0,<0.15"]
 build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
     "aiosqlite>=0.20",
     "mypy>=2.0",
-    "psycopg[binary]>=3.2",
+    "psycopg[binary]>=3.3.11",
     "pytest>=9.0",
     "pytest-asyncio>=1.3",
     "ruff>=0.17",
 ]
-docs = ["mkdocs-material>=9.7", "mkdocstrings[python]>=1.0"]
+docs = ["mkdocs-material>=9.7", "mkdocstrings[python]>=1.0.8"]
 
 [tool.ruff]
 line-length = 120
