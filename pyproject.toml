@@ -1,60 +1,64 @@
 [project]
 name = "context-pipe"
-version = "0.1.0"
-description = "Extensible conversation context management toolkit for LLM applications"
+version = "0.2.0"
+description = "Conversation history for LLM applications: storage, compaction and trimming"
 readme = "README.md"
-license = { text = "MIT" }
-authors = [
-    { name = "Sarvesh Kr. Dwivedi", email = "heysarvesh@pm.me" }
-]
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Sarvesh Kr. Dwivedi", email = "heysarvesh@pm.me" }]
 requires-python = ">=3.11"
-dependencies = []
+keywords = ["llm", "context-window", "chat-history", "conversation", "memory", "summarization"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Typing :: Typed",
+]
 
 [project.optional-dependencies]
-memory = ["context-pipe-memory==0.1.0"]
-redis = ["context-pipe-redis==0.1.0"]
-sqlalchemy = ["context-pipe-sqlalchemy==0.1.0"]
-all = [
-    "context-pipe-memory==0.1.0",
-    "context-pipe-redis==0.1.0",
-    "context-pipe-sqlalchemy==0.1.0",
-]
+redis = ["redis>=5.0"]
+sqlalchemy = ["sqlalchemy[asyncio]>=2.0"]
+openai = ["openai>=1.0"]
+langchain = ["langchain-core>=1.0"]
+all = ["context-pipe[redis,sqlalchemy,openai,langchain]"]
 
-[tool.uv.workspace]
-members = [".", "packages/*"]
-
-[tool.uv.sources]
-context-pipe = { workspace = true }
-context-pipe-memory = { workspace = true }
-context-pipe-redis = { workspace = true }
-context-pipe-sqlalchemy = { workspace = true }
+[project.urls]
+Documentation = "https://sarvesh4396.github.io/context-pipe/"
+Repository = "https://github.com/sarvesh4396/context-pipe"
+Changelog = "https://github.com/sarvesh4396/context-pipe/blob/main/CHANGELOG.md"
+Issues = "https://github.com/sarvesh4396/context-pipe/issues"
 
 [build-system]
-requires = ["uv_build>=0.11.3,<0.12.0"]
+requires = ["uv_build>=0.11.3,<0.15"]
 build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "bump-my-version>=1.3.0",
-    "mkdocs-material>=9.7.6",
-    "mkdocstrings[python]>=1.0.3",
-    "mypy>=1.20.0",
-    "pytest>=9.0.3",
-    "pytest-asyncio>=1.3.0",
-    "pytest-cov>=7.1.0",
-    "ruff>=0.15.9",
+    "aiosqlite>=0.20",
+    "mypy>=2.0",
+    "psycopg[binary]>=3.2",
+    "pytest>=9.0",
+    "pytest-asyncio>=1.3",
+    "ruff>=0.17",
 ]
+docs = ["mkdocs-material>=9.7", "mkdocstrings[python]>=1.0"]
 
 [tool.ruff]
-line-length = 88
-target-version = "py311"
+line-length = 120
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP"]
+select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.mypy]
 strict = true
-python_version = "3.11"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
