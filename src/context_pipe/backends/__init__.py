@@ -1,1 +1,1 @@
-"""Optional backends for context-pipe."""
+"""Storage backends."""

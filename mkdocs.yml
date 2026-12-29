@@ -1,7 +1,7 @@
 # mkdocs.yml
 
 site_name: context-pipe
-site_description: Extensible conversation context management toolkit for LLM applications
+site_description: "Conversation history for LLM applications: storage, compaction and trimming"
 repo_url: https://github.com/sarvesh4396/context-pipe
 site_url: https://sarvesh4396.github.io/context-pipe/
 edit_uri: edit/main/docs/
@@ -26,28 +26,31 @@ theme:
 
 nav:
   - Home: index.md
-  - Getting Started: getting-started.md
-  - API Reference:
-      - core: api/core.md
-      - memory: api/memory.md
-      - redis: api/redis.md
-      - sqlalchemy: api/sqlalchemy.md
+  - Getting started: getting-started.md
+  - Compaction: compaction.md
+  - Migrating from LangChain: migrating-from-langchain.md
+  - API reference:
+      - Core: api/core.md
+      - Backends: api/backends.md
+      - LangChain: api/langchain.md
 
 plugins:
   - search
   - mkdocstrings:
       handlers:
         python:
-          import_statement: from context_pipe import
-          show_source: true
-          show_bases: true
+          paths: [src]
+          options:
+            docstring_style: google
+            show_root_heading: false
+            show_bases: false
 
 markdown_extensions:
   - admonition
-  - pymdown.extensions.highlight:
+  - pymdownx.highlight:
       use_pygments: true
-  - pymdown.extensions.superfences
-  - pymdown.extensions.tabbed:
+  - pymdownx.superfences
+  - pymdownx.tabbed:
       alternate_style: true
   - toc:
       permalink: true
