@@ -6,15 +6,17 @@ import random
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 from typing import Any
 
 from context_pipe.engine import CompactionEngine
-from context_pipe.schemas import Conversation, Message, Role, Summary, estimate_tokens
+from context_pipe.schemas import Conversation, ConversationInfo, Message, Role, Summary, estimate_tokens
 
 logger = logging.getLogger(__name__)
 
 MAX_WRITE_ATTEMPTS = 30
 MAX_RETRY_DELAY_SECONDS = 0.05
+DEFAULT_LIST_LIMIT = 50
 
 
 class ConflictError(RuntimeError):
@@ -27,13 +29,14 @@ class AbstractBackend(ABC):
     Every method has an async version with an `a` prefix. Methods that take a
     `conversation_id` use the one given to the constructor when it is left out.
 
-    To write a backend, implement `_read`, `_write`, `_delete` and their async versions.
+    To write a backend, implement `_read`, `_write`, `_delete`, `_list` and their async versions.
     """
 
     def __init__(
         self,
         conversation_id: str | None = None,
         *,
+        user_id: str | None = None,
         compact_engine: CompactionEngine | None = None,
         token_counter: Callable[[str], int] = estimate_tokens,
     ) -> None:
@@ -41,10 +44,12 @@ class AbstractBackend(ABC):
 
         Args:
             conversation_id: Default conversation for all methods.
+            user_id: Owner of the conversations this backend creates, and default for listing.
             compact_engine: Compacts conversations after messages are added. None turns this off.
             token_counter: Counts the tokens in a text. Defaults to a rough estimate.
         """
         self.conversation_id = conversation_id
+        self.user_id = user_id
         self.compact_engine = compact_engine
         self.token_counter = token_counter
 
@@ -66,6 +71,10 @@ class AbstractBackend(ABC):
         """Delete the stored data, if any."""
 
     @abstractmethod
+    def _list(self, user_id: str, limit: int, offset: int) -> list[ConversationInfo]:
+        """Return a user's conversations, most recently updated first."""
+
+    @abstractmethod
     async def _aread(self, conversation_id: str) -> dict[str, Any] | None:
         """Async version of `_read`."""
 
@@ -77,19 +86,27 @@ class AbstractBackend(ABC):
     async def _adelete(self, conversation_id: str) -> None:
         """Async version of `_delete`."""
 
+    @abstractmethod
+    async def _alist(self, user_id: str, limit: int, offset: int) -> list[ConversationInfo]:
+        """Async version of `_list`."""
+
     # --- Conversations ---
 
-    def create(self, conversation_id: str | None = None) -> Conversation:
+    def create(self, conversation_id: str | None = None, *, user_id: str | None = None) -> Conversation:
         """Store a new, empty conversation. Without any ID, a new one is generated.
+
+        Args:
+            conversation_id: ID of the conversation.
+            user_id: Owner to list it under. Defaults to the backend's `user_id`.
 
         Raises:
             ConflictError: If the conversation already exists.
         """
-        return self.save(self._new(conversation_id))
+        return self.save(self._new(conversation_id, user_id))
 
-    async def acreate(self, conversation_id: str | None = None) -> Conversation:
+    async def acreate(self, conversation_id: str | None = None, *, user_id: str | None = None) -> Conversation:
         """Async version of `create`."""
-        return await self.asave(self._new(conversation_id))
+        return await self.asave(self._new(conversation_id, user_id))
 
     def save(self, conversation: Conversation) -> Conversation:
         """Store a conversation and update its version.
@@ -137,6 +154,27 @@ class AbstractBackend(ABC):
     async def aexists(self, conversation_id: str | None = None) -> bool:
         """Async version of `exists`."""
         return await self._aread(self._resolve(conversation_id)) is not None
+
+    def list_conversations(
+        self, user_id: str | None = None, *, limit: int = DEFAULT_LIST_LIMIT, offset: int = 0
+    ) -> list[ConversationInfo]:
+        """Return a user's conversations without their messages, most recently updated first.
+
+        Args:
+            user_id: Whose conversations to list. Defaults to the backend's `user_id`.
+            limit: Largest number to return.
+            offset: How many to skip, for paging.
+
+        Raises:
+            ValueError: If there is no user ID, or `limit` or `offset` is out of range.
+        """
+        return self._list(self._check_list(user_id, limit, offset), limit, offset)
+
+    async def alist_conversations(
+        self, user_id: str | None = None, *, limit: int = DEFAULT_LIST_LIMIT, offset: int = 0
+    ) -> list[ConversationInfo]:
+        """Async version of `list_conversations`."""
+        return await self._alist(self._check_list(user_id, limit, offset), limit, offset)
 
     # --- Messages ---
 
@@ -257,18 +295,30 @@ class AbstractBackend(ABC):
             raise ValueError("Pass a conversation_id here or to the backend")
         return resolved_id
 
-    def _new(self, conversation_id: str | None) -> Conversation:
+    def _new(self, conversation_id: str | None, user_id: str | None = None) -> Conversation:
+        conversation = Conversation(user_id=self.user_id if user_id is None else user_id)
         resolved_id = self.conversation_id if conversation_id is None else conversation_id
-        return Conversation() if resolved_id is None else Conversation(id=resolved_id)
+        if resolved_id is not None:
+            conversation.id = resolved_id
+        return conversation
+
+    def _check_list(self, user_id: str | None, limit: int, offset: int) -> str:
+        resolved_id = self.user_id if user_id is None else user_id
+        if resolved_id is None:
+            raise ValueError("Pass a user_id here or to the backend")
+        if limit < 1 or offset < 0:
+            raise ValueError("limit must be at least 1 and offset must not be negative")
+        return resolved_id
 
     def _loaded(self, conversation_id: str, data: dict[str, Any] | None, create: bool = False) -> Conversation:
         if data is not None:
             return Conversation.from_dict(data)
         if create:
-            return Conversation(id=conversation_id)
+            return self._new(conversation_id)
         raise KeyError(f"Conversation '{conversation_id}' not found")
 
     def _prepare(self, conversation: Conversation) -> dict[str, Any]:
+        conversation.updated_at = datetime.now(UTC)
         self._counted(conversation.messages)
         for summary in conversation.summaries:
             if summary.token_count is None:

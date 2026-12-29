@@ -40,6 +40,25 @@ history.add_messages(
 )
 ```
 
+## List a user's conversations
+
+Give a conversation an owner when you create it, then list that owner's conversations, most recently updated first:
+
+```python
+history = MemoryBackend()
+history.create("chat-1", user_id="user-42")
+history.create("chat-2", user_id="user-42")
+
+for info in history.list_conversations("user-42", limit=20, offset=0):
+    print(info.id, info.updated_at)
+```
+
+If a backend serves one user, pass `user_id` to the backend instead. It then owns every conversation the backend creates, including those created by a first message.
+
+- The list does not include messages. Use `load` to get them.
+- `user_id` is not access control. `load` returns any conversation whose ID you give it, so check that it belongs to the user first: `history.load(chat_id).user_id`.
+- Do not change the owner after creation.
+
 ## Summarize long conversations
 
 ```python
@@ -103,7 +122,7 @@ Each conversation is one row, rewritten on every change. That suits normal chats
 
 ### Your own
 
-Subclass `AbstractBackend` and implement `_read`, `_write` and `_delete`, plus `_aread`, `_awrite` and `_adelete`. Everything else is built on those.
+Subclass `AbstractBackend` and implement `_read`, `_write`, `_delete` and `_list`, plus `_aread`, `_awrite`, `_adelete` and `_alist`. Everything else is built on those.
 
 ## Count tokens exactly
 

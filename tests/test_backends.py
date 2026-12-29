@@ -1,4 +1,6 @@
 import asyncio
+from datetime import UTC
+from uuid import uuid4
 
 import pytest
 import redis
@@ -112,6 +114,70 @@ async def test_failing_compactor_keeps_the_messages(store, caplog):
         await store.call("add_user_message", str(n))
     assert len(await store.call("get_messages")) == 3
     assert "model is down" in caplog.text
+
+
+async def test_list_conversations(store):
+    user_id, other_user_id = uuid4().hex, uuid4().hex
+    ids = [uuid4().hex for _ in range(3)]
+    for conversation_id in ids:
+        await store.call("create", conversation_id, user_id=user_id)
+    other = await store.call("create", uuid4().hex, user_id=other_user_id)
+    unowned = await store.call("create", uuid4().hex)
+
+    async def listed(**page):
+        return [info.id for info in await store.call("list_conversations", user_id, **page)]
+
+    assert await listed() == [ids[2], ids[1], ids[0]]
+    await store.call("add_user_message", "hi", ids[0])
+    assert await listed() == [ids[0], ids[2], ids[1]]
+    assert await listed(limit=2) == [ids[0], ids[2]]
+    assert await listed(limit=2, offset=2) == [ids[1]]
+    assert await listed(offset=3) == []
+
+    conversation = await store.call("load", ids[0])
+    info = (await store.call("list_conversations", user_id))[0]
+    assert (info.user_id, info.created_at, info.updated_at) == (
+        user_id,
+        conversation.created_at,
+        conversation.updated_at,
+    )
+    assert info.updated_at.tzinfo is UTC
+    assert info.created_at < info.updated_at
+
+    await store.call("delete", ids[0])
+    assert await listed() == [ids[2], ids[1]]
+    for conversation_id in (*ids, other.id, unowned.id):
+        await store.call("delete", conversation_id)
+    assert await listed() == []
+
+
+async def test_first_message_sets_the_owner(store):
+    store.backend.user_id = uuid4().hex
+    await store.call("add_user_message", "hi")
+    assert [info.id for info in await store.call("list_conversations")] == [store.backend.conversation_id]
+
+
+async def test_invalid_list_arguments(store):
+    with pytest.raises(ValueError):
+        await store.call("list_conversations")
+    for page in ({"limit": 0}, {"offset": -1}):
+        with pytest.raises(ValueError):
+            await store.call("list_conversations", "user", **page)
+
+
+async def test_redis_list_skips_expired_conversations(store):
+    if not isinstance(store.backend, RedisBackend):
+        pytest.skip("Redis only")
+    user_id = uuid4().hex
+    ids = [uuid4().hex for _ in range(3)]
+    for conversation_id in ids:
+        await store.call("create", conversation_id, user_id=user_id)
+    # Deleting the key directly leaves the list entry behind, as expiry does.
+    store.backend._sync.delete(store.backend._key(ids[2]))
+    infos = await store.call("list_conversations", user_id, limit=2)
+    assert [info.id for info in infos] == [ids[1], ids[0]]
+    for conversation_id in ids:
+        await store.call("delete", conversation_id)
 
 
 def test_loaded_conversations_are_copies():

@@ -1,10 +1,12 @@
 """In-process storage."""
 
 from copy import deepcopy
+from datetime import datetime
 from threading import Lock
 from typing import Any
 
 from context_pipe.backends.base import AbstractBackend
+from context_pipe.schemas import ConversationInfo
 
 
 class MemoryBackend(AbstractBackend):
@@ -32,6 +34,21 @@ class MemoryBackend(AbstractBackend):
         with self._lock:
             self._conversations.pop(conversation_id, None)
 
+    def _list(self, user_id: str, limit: int, offset: int) -> list[ConversationInfo]:
+        with self._lock:
+            infos = [
+                ConversationInfo(
+                    id=data["id"],
+                    user_id=user_id,
+                    created_at=datetime.fromisoformat(data["created_at"]),
+                    updated_at=datetime.fromisoformat(data["updated_at"]),
+                )
+                for data in self._conversations.values()
+                if data["user_id"] == user_id
+            ]
+        infos.sort(key=lambda info: info.updated_at, reverse=True)
+        return infos[offset : offset + limit]
+
     async def _aread(self, conversation_id: str) -> dict[str, Any] | None:
         return self._read(conversation_id)
 
@@ -40,6 +57,9 @@ class MemoryBackend(AbstractBackend):
 
     async def _adelete(self, conversation_id: str) -> None:
         self._delete(conversation_id)
+
+    async def _alist(self, user_id: str, limit: int, offset: int) -> list[ConversationInfo]:
+        return self._list(user_id, limit, offset)
 
 
 __all__ = ["MemoryBackend"]

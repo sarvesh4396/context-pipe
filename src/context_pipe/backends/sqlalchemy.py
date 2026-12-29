@@ -3,16 +3,26 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Column, DateTime, Engine, Insert, Integer, MetaData, String, Table, Update, select
+from sqlalchemy import (
+    JSON,
+    Column,
+    DateTime,
+    Engine,
+    Index,
+    Insert,
+    Integer,
+    MetaData,
+    Select,
+    String,
+    Table,
+    Update,
+    select,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from context_pipe.backends.base import AbstractBackend
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
-
+from context_pipe.schemas import ConversationInfo
 
 metadata = MetaData()
 
@@ -23,9 +33,11 @@ conversations_table = Table(
     metadata,
     Column("id", String(255), primary_key=True),
     Column("version", Integer, nullable=False),
+    Column("user_id", String(255)),
     Column("data", JSON, nullable=False),
-    Column("created_at", DateTime(timezone=True), nullable=False, default=_now),
-    Column("updated_at", DateTime(timezone=True), nullable=False, default=_now, onupdate=_now),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Index("ix_context_pipe_conversations_user_id_updated_at", "user_id", "updated_at"),
 )
 
 
@@ -50,7 +62,7 @@ class SQLAlchemyBackend(AbstractBackend):
             engine: Engine for the sync methods.
             async_engine: Engine for the async methods.
             conversation_id: Default conversation for all methods.
-            **options: `compact_engine` and `token_counter`; see `AbstractBackend`.
+            **options: `user_id`, `compact_engine` and `token_counter`; see `AbstractBackend`.
         """
         if engine is None and async_engine is None:
             raise ValueError("Pass engine, async_engine or both")
@@ -81,11 +93,32 @@ class SQLAlchemyBackend(AbstractBackend):
 
     @staticmethod
     def _write_statement(data: dict[str, Any], expected_version: int) -> Insert | Update:
-        values = {"version": data["version"], "data": data}
+        values = {
+            "version": data["version"],
+            "user_id": data["user_id"],
+            "data": data,
+            "created_at": datetime.fromisoformat(data["created_at"]),
+            "updated_at": datetime.fromisoformat(data["updated_at"]),
+        }
         if expected_version == 0:
             return conversations_table.insert().values(id=data["id"], **values)
         table = conversations_table
         return table.update().where(table.c.id == data["id"], table.c.version == expected_version).values(**values)
+
+    @staticmethod
+    def _list_statement(user_id: str, limit: int, offset: int) -> Select[Any]:
+        columns = conversations_table.c
+        return (
+            select(columns.id, columns.created_at, columns.updated_at)
+            .where(columns.user_id == user_id)
+            .order_by(columns.updated_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+
+    @staticmethod
+    def _info(user_id: str, row: Any) -> ConversationInfo:
+        return ConversationInfo(row.id, user_id, _as_utc(row.created_at), _as_utc(row.updated_at))
 
     def _read(self, conversation_id: str) -> dict[str, Any] | None:
         query = select(conversations_table.c.data).where(conversations_table.c.id == conversation_id)
@@ -105,6 +138,11 @@ class SQLAlchemyBackend(AbstractBackend):
         with self._sync.begin() as connection:
             connection.execute(conversations_table.delete().where(conversations_table.c.id == conversation_id))
 
+    def _list(self, user_id: str, limit: int, offset: int) -> list[ConversationInfo]:
+        with self._sync.connect() as connection:
+            rows = connection.execute(self._list_statement(user_id, limit, offset)).all()
+        return [self._info(user_id, row) for row in rows]
+
     async def _aread(self, conversation_id: str) -> dict[str, Any] | None:
         query = select(conversations_table.c.data).where(conversations_table.c.id == conversation_id)
         async with self._async.connect() as connection:
@@ -122,6 +160,16 @@ class SQLAlchemyBackend(AbstractBackend):
     async def _adelete(self, conversation_id: str) -> None:
         async with self._async.begin() as connection:
             await connection.execute(conversations_table.delete().where(conversations_table.c.id == conversation_id))
+
+    async def _alist(self, user_id: str, limit: int, offset: int) -> list[ConversationInfo]:
+        async with self._async.connect() as connection:
+            rows = (await connection.execute(self._list_statement(user_id, limit, offset))).all()
+        return [self._info(user_id, row) for row in rows]
+
+
+def _as_utc(value: datetime) -> datetime:
+    """Return the time in UTC. Some databases drop the timezone of the stored UTC time."""
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
 __all__ = ["SQLAlchemyBackend", "conversations_table", "metadata"]

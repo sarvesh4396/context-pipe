@@ -4,6 +4,7 @@
     options:
       members:
         - Conversation
+        - ConversationInfo
         - Message
         - Role
         - Summary

@@ -134,6 +134,16 @@ class Summary:
         return estimate_tokens(self.text) if self.token_count is None else self.token_count
 
 
+@dataclass(frozen=True)
+class ConversationInfo:
+    """An entry in a list of conversations, without the messages."""
+
+    id: str
+    user_id: str
+    created_at: datetime
+    updated_at: datetime
+
+
 @dataclass
 class Conversation:
     """Messages and their summaries.
@@ -144,12 +154,18 @@ class Conversation:
         summaries: Every summary, oldest first.
         version: Number of times the conversation has been saved. Used to detect
             conflicting writes; do not change it.
+        user_id: The user the conversation is listed under. Set it on creation only.
+        created_at: When the conversation was created, in UTC.
+        updated_at: When the conversation was last saved, in UTC.
     """
 
     id: str = field(default_factory=_new_id)
     messages: list[Message] = field(default_factory=list)
     summaries: list[Summary] = field(default_factory=list)
     version: int = 0
+    user_id: str | None = None
+    created_at: datetime = field(default_factory=_now)
+    updated_at: datetime = field(default_factory=_now)
 
     @property
     def active_messages(self) -> list[Message]:
@@ -198,6 +214,8 @@ class Conversation:
     def to_dict(self) -> dict[str, Any]:
         """Return the conversation as JSON-compatible data."""
         data = asdict(self)
+        data["created_at"] = self.created_at.isoformat()
+        data["updated_at"] = self.updated_at.isoformat()
         for message in data["messages"]:
             message["role"] = message["role"].value
             message["created_at"] = message["created_at"].isoformat()
@@ -211,6 +229,9 @@ class Conversation:
         return cls(
             id=data["id"],
             version=data["version"],
+            user_id=data["user_id"],
+            created_at=datetime.fromisoformat(data["created_at"]),
+            updated_at=datetime.fromisoformat(data["updated_at"]),
             messages=[
                 Message(**{**m, "role": Role(m["role"]), "created_at": datetime.fromisoformat(m["created_at"])})
                 for m in data["messages"]

@@ -17,6 +17,7 @@ The first usable release. The storage packages that 0.1.0 depended on were never
 ### Added
 
 - Working memory, Redis and SQLAlchemy backends, sync and async, that are safe with several writers.
+- `list_conversations`, which lists a user's conversations by last update.
 - `Conversation.to_messages`, which builds the message list for an LLM call and can trim it to a token limit.
 - Tool calls, tool results and content blocks.
 - Any function can be a compactor. `OpenAICompactor` and `SimpleCompactor` are included.
